@@ -434,6 +434,7 @@ export function renderTools(ctx) {
         h('details', { style: { marginTop: '8px' } }, h('summary', { class: 'hint', style: { cursor: 'pointer' } }, '原始返回'), h('pre', { class: 'code-block', text: JSON.stringify(last.result, null, 2).slice(0, 12000) }))) : null);
   return h('div', {},
     pageHead('工具与命令', '面板按钮走 /turnstile/run 白名单；写操作先 dry-run 拿确认令牌。',
+      h('a', { class: 'btn', href: '/turnstile/console-classic', target: '_blank', rel: 'noopener' }, '经典设计器 / 批注'),
       h('a', { class: 'btn', href: '/turnstile/builder', target: '_blank', rel: 'noopener' }, icon('external', 14), '打开搭建器')),
     h('div', { class: 'grid cols-2' },
       card('只读命令 · 12', '安全，可直接运行', h('div', { class: 'list' }, READ_COMMANDS.map(([id, label, desc]) => cmdBtn(id, label, desc, false)))),

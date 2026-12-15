@@ -21,7 +21,7 @@ export function hostAllowed(hostHeader) {
 }
 
 // 引导页：只有这三条路由接受 ?token=（令牌进 URL 只应发生在引导那一次）
-export const PAGE_ROUTES = new Set(['/', '/console', '/turnstile/builder']);
+export const PAGE_ROUTES = new Set(['/', '/console', '/turnstile/console', '/console-classic', '/turnstile/builder']);
 
 export function parseCookie(header, name) {
   const raw = String(header || '');

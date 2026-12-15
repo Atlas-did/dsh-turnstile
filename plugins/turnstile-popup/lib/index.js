@@ -361,6 +361,17 @@ export function apply(ctx, config) {
     },
   }), "turnstile: GET /turnstile/console");
 
+  ctx.effect(() => ctx.webServer.register({
+    kind: "exact",
+    path: "/turnstile/console-classic",
+    handler: async (req, res) => {
+      if (req.method !== "GET") return sendJson(res, 405, { error: "method" });
+      const here = dirname(fileURLToPath(import.meta.url));
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(readFileSync(join(here, "console-classic.html"), "utf8"));
+    },
+  }), "turnstile: GET /turnstile/console-classic");
+
   // Model modules are ESM files the page loads as classic scripts: strip `export`, keep the window
   // attach. One helper for all of them, so a new module is one list entry instead of a copied block.
   const MODULES = ["capabilities.js", "selection.js", "history-timeline.js", "field-schema.js", "hooks.js", "virtual-window.js", "hook-rules.js", "health.js", "annotations.js", "locator.js", "slots-source.js"];

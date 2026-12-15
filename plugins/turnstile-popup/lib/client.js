@@ -319,11 +319,11 @@ window.__ModuleLoader__.load({
             filtered.length ? filtered.map(function (r) {
               var color = r.engineSkipped ? NC.red : r.disabled ? NC.amber : NC.green;
               var label = r.engineSkipped ? "跳过" : r.disabled ? "停用" : "运行";
-              return h("div", { key: r.name, "data-testid": "plugin-row", style: { display: "flex", alignItems: "center", gap: "6px", padding: "6px 7px", borderBottom: "1px solid rgba(34,49,64,.5)" } },
+              return h("div", { key: r.name, "data-testid": "row-" + r.name, style: { display: "flex", alignItems: "center", gap: "6px", padding: "6px 7px", borderBottom: "1px solid rgba(34,49,64,.5)" } },
                 h("span", { title: r.name, style: Object.assign({ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "11.5px", color: NC.text }, S.mono) }, r.name),
                 (r.ui && r.ui.length) ? h("span", { style: pillStyle(NC.blue) }, "UI " + r.ui.length) : null,
                 h("span", { style: pillStyle(color) }, label));
-            }) : h("div", { style: { padding: "14px", textAlign: "center", color: NC.muted, fontSize: "11.5px" } }, busy === "refresh" ? "读取中…" : "没有匹配的插件")),
+            }) : h("div", { "data-testid": "empty-list", style: { padding: "14px", textAlign: "center", color: NC.muted, fontSize: "11.5px" } }, busy === "refresh" ? "读取中…" : "没有匹配的插件")),
           h("div", { style: { display: "flex", alignItems: "center", gap: "8px", marginTop: "10px", color: NC.faint, fontSize: "10.5px", lineHeight: 1.5 } },
             h("span", { style: { flex: 1 } }, "写操作留备份；重启 DSH 后生效。"),
             h("a", { href: "/turnstile/builder", target: "_blank", rel: "noopener", style: { color: NC.blue, textDecoration: "none" } }, "搭建器 ↗"),

@@ -332,7 +332,7 @@ function renderNav() {
   for (const group of NAV) {
     nodes.push(h('div', { class: 'nav-label', text: group.group }));
     for (const [view, label, iconName] of group.items) {
-      nodes.push(h('button', { class: 'nav-btn' + (state.view === view ? ' active' : ''), onclick: () => setView(view) },
+      nodes.push(h('button', { class: 'nav-btn' + (state.view === view ? ' active' : ''), 'data-testid': 'nav-' + view, onclick: () => setView(view) },
         icon(iconName, 15), h('span', { text: label }), counts[view] !== '' && counts[view] !== undefined ? h('span', { class: 'count', text: String(counts[view]) }) : null));
     }
   }
@@ -481,8 +481,8 @@ function buildShell() {
   refs.app = h('div', { class: 'app', id: 'app' });
   const menuBtn = h('button', { class: 'btn icon plain mobile-only', title: '导航', onclick: () => { state.sidebarOpen = !state.sidebarOpen; updateWorkspaceClass(); } }, icon('menu', 17));
   refs.envSelect = h('select', { class: 'env-select', 'aria-label': '环境', onchange: (e) => setEnv(e.target.value) });
-  refs.search = h('input', { class: 'search', type: 'search', placeholder: '筛选当前视图：插件、UI 面、检查、节点… (Ctrl+K)', 'aria-label': '筛选', oninput: debounce(() => { state.query = refs.search.value.trim(); if (state.view === 'plugins' || state.view === 'surfaces' || state.view === 'checks' || state.view === 'architecture') renderMain(); }, 140) });
-  refs.conn = h('span', { class: 'pill' }, h('i', { class: 'dot' }), '连接中');
+  refs.search = h('input', { class: 'search', 'data-testid': 'global-search', type: 'search', placeholder: '筛选当前视图：插件、UI 面、检查、节点… (Ctrl+K)', 'aria-label': '筛选', oninput: debounce(() => { state.query = refs.search.value.trim(); if (state.view === 'plugins' || state.view === 'surfaces' || state.view === 'checks' || state.view === 'architecture') renderMain(); }, 140) });
+  refs.conn = h('span', { class: 'pill', 'data-testid': 'connection' }, h('i', { class: 'dot' }), '连接中');
   refs.refreshBtn = h('button', { class: 'btn primary', onclick: () => loadAll({ force: true }) }, icon('refresh', 14), '刷新');
   refs.autoBtn = h('button', { class: 'btn', onclick: toggleAuto }, '自动刷新 30s');
   refs.inspectorBtn = h('button', { class: 'btn icon', title: '属性检查器', onclick: () => { state.inspectorOpen = !state.inspectorOpen; renderTop(); updateWorkspaceClass(); } }, icon('file', 15));
@@ -498,9 +498,9 @@ function buildShell() {
       h('a', { class: 'btn icon', href: '/turnstile/builder', target: '_blank', rel: 'noopener', title: '打开搭建器' }, icon('external', 15)),
       refs.inspectorBtn));
   refs.topbar = top;
-  refs.sidebar = h('aside', { class: 'sidebar', id: 'sidebar' });
-  refs.main = h('main', { class: 'main', id: 'main' });
-  refs.inspector = h('aside', { class: 'inspector', id: 'inspector' });
+  refs.sidebar = h('aside', { class: 'sidebar', id: 'nav', 'data-testid': 'nav' });
+  refs.main = h('main', { class: 'main', id: 'main', 'data-testid': 'main' });
+  refs.inspector = h('aside', { class: 'inspector', id: 'inspector', 'data-testid': 'inspector' });
   refs.workspace = h('div', { class: 'workspace' }, refs.sidebar, refs.main, refs.inspector);
   const status = h('footer', { class: 'statusbar' },
     h('span', {}, 'Profile ', refs.statusProfile = h('b', {}, '—')),

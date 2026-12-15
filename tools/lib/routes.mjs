@@ -25,11 +25,18 @@ const write = (path, methods = ['POST'], bodyLimit = 131072) => ({ path, kind: '
 export const ROUTES = [
   page('/'),
   page('/console'),
+  page('/turnstile/console'),
+  page('/console-classic'),
   page('/turnstile/builder'),
   page('/turnstile/view'),
   { path: '/health', kind: 'liveness', methods: ['GET'], auth: 'none', mutating: false, stateWrite: false, bodyLimit: 0 },
 
   asset('/turnstile/tokens.css'),
+  asset('/turnstile/studio/studio.css'),
+  asset('/turnstile/studio/core.js'),
+  asset('/turnstile/studio/charts.js'),
+  asset('/turnstile/studio/views.js'),
+  asset('/turnstile/studio/app.js'),
   asset('/turnstile/capabilities.js'),
   asset('/turnstile/history-timeline.js'),
   asset('/turnstile/selection.js'),
@@ -53,6 +60,8 @@ export const ROUTES = [
   asset('/turnstile/console-annotations.js'),
 
   read('/api/console'),
+  read('/turnstile/console-data'),
+  read('/api/session/list', ['POST']),
   read('/turnstile/diagnose'),
   read('/turnstile/profiles'),
   read('/turnstile/inspect'),

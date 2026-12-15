@@ -30,6 +30,7 @@ import { resolveEnvironment, environmentForDir, defaultMiniHome } from '../plugi
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const pluginLib = join(root, 'plugins', 'turnstile-popup', 'lib');
 const consoleFile = join(pluginLib, 'console.html');
+const classicFile = join(pluginLib, 'console-classic.html');
 const designerFile = join(pluginLib, 'console-designer.js');
 
 // fixture=true 时返回可复现的假数据（仅供 e2e）；默认走真实工具，假数据不再无标注地混进生产路径。
@@ -397,6 +398,15 @@ export function createConsoleServer({ profileDir, stateDir, fixture = false, tok
       res.end(readFileSync(join(pluginLib, 'builder.html'), 'utf8'));
       return;
     }
+    if (['/turnstile/studio/studio.css','/turnstile/studio/core.js','/turnstile/studio/charts.js','/turnstile/studio/views.js','/turnstile/studio/app.js'].includes(pathname)) {
+      const name = pathname.slice('/turnstile/studio/'.length);
+      if (!/^[a-z]+\.(css|js)$/.test(name)) return json(404, { error: 'asset not found' });
+      const raw = readFileSync(join(pluginLib, 'studio', name), 'utf8');
+      res.setHeader('content-type', name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8');
+      res.setHeader('cache-control', 'no-store');
+      res.end(raw);
+      return;
+    }
     if (pathname === '/turnstile/page-model.js' || pathname === '/turnstile/page-render.js' || pathname === '/turnstile/page-validate.js' || pathname === '/turnstile/tokens.css') {
       const name = pathname.slice('/turnstile/'.length);
       const raw = readFileSync(join(pluginLib, name), 'utf8');
@@ -456,7 +466,7 @@ export function createConsoleServer({ profileDir, stateDir, fixture = false, tok
       res.end(html);
       return;
     }
-    if (req.method !== 'GET' && pathname !== '/turnstile/view-state') { res.statusCode = 405; res.end('method'); return; }
+    if (req.method !== 'GET' && pathname !== '/turnstile/view-state' && pathname !== '/api/session/list') { res.statusCode = 405; res.end('method'); return; }
     if (pathname === '/turnstile/view-state') {
       const viewDir = envState || join(envDir, '.turnstile');
       if (req.method === 'GET') {
@@ -476,13 +486,18 @@ export function createConsoleServer({ profileDir, stateDir, fixture = false, tok
       return;
     }
 
-    if (pathname === '/' || pathname === '/console') {
+    if (pathname === '/' || pathname === '/console' || pathname === '/turnstile/console' || pathname === '/console-classic') {
       res.setHeader('content-type', 'text/html; charset=utf-8');
       res.setHeader('cache-control', 'no-store');
-      res.end(readFileSync(consoleFile, 'utf8'));
+      res.end(readFileSync(pathname === '/console-classic' ? classicFile : consoleFile, 'utf8'));
       return;
     }
-    if (pathname === '/api/console') {
+    if (pathname === '/api/session/list') {
+      return json(200, { type: 'server-response', result: { ok: true, value: { items: [
+        { sessionId: 'fixture-session-1', running: false, projections: { values: { title: 'fixture conversation' } } },
+      ] } } });
+    }
+    if (pathname === '/api/console' || pathname === '/turnstile/console-data') {
       try {
         const hostBases = [];
         if (process.env.DSH_BIN) hostBases.push(process.env.DSH_BIN);

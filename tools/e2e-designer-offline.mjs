@@ -38,7 +38,7 @@ try {
   }
   const count = (s) => page.locator(s).count();
   const text = (s) => page.locator(s).first().innerText();
-  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.goto(base + '/console-classic', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-testid="nav-designer"]');
   await click('[data-testid="nav-designer"]');
   await page.waitForSelector('[data-testid="command-queue"]');
