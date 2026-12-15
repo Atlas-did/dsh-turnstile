@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, realpathSync } from
 import { join, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 import { ROOT as root, DSH_BIN, DSH_HOME, loadYaml } from './config.mjs';
-import { checkCompatibility, runtimeVersion } from './version.mjs';
+import { scanBundles, runtimeInfo } from './version.mjs';
 import { scanUi } from './lib/ui-scan.mjs';
 const { yaml, schema } = loadYaml();
 const jsType = new yaml.Type('tag:yaml.org,2002:js', { kind: 'scalar', construct: (d) => String(d) });
@@ -109,18 +109,9 @@ if (existsSync(histPath)) {
     allRuns = (h2.runs || []).slice(-40).map(r => ({ at: r.at, result: r.result, profile: String(r.profile || '').split(/[\\/]/).pop(), failed: (r.checks || []).filter(c => !c.ok).map(c => c.name) }));
   } catch { allRuns = []; }
 }
-const hostVer = runtimeVersion;
-const engineSkipped = [];
-for (const name of bundles) {
-  const pjF = join(profileDir, 'node_modules', name, 'package.json');
-  if (!existsSync(pjF)) continue;
-  try {
-    const j = JSON.parse(readFileSync(pjF, 'utf8'));
-    const range = j.engines?.dsh;
-    const issue = range ? checkCompatibility({ name, version: j.version, engines: { dsh: range } }) : null;
-    if (issue) engineSkipped.push({ name, range, src: pjF.split(String.fromCharCode(92)).join('/') });
-  } catch { /* ignore */ }
-}
+const scan = scanBundles(profileDir, { root, runtime: runtimeInfo, dshBin: DSH_BIN });
+const hostVer = scan.runtime || runtimeInfo.version || '';
+const engineSkipped = scan.engineSkipped.map((r) => ({ name: r.name, range: r.engine || JSON.stringify(r.requirements || {}), src: join(r.dir, 'package.json').split(String.fromCharCode(92)).join('/') }));
 const uiHot = surfaceRows.filter(s => s.plugins.length > 10);
 const data = { hostVer, engineSkipped, profile: profileName, profileDir: profileDir.replace(/\\\\/g, '/'), bundles: bundles.length, composed: Buffer.byteLength(dump), rows: rows.length, overlapped, surfaceRows, routes, runs: runs.slice(-20), decisions, uiHot, conflictRows, allRuns };
 const htmlPath = out || join(root, 'state', 'gate-map-' + profileName + '.html');

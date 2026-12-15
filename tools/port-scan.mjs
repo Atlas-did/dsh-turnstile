@@ -15,10 +15,11 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (!dir) { console.error('usage: node tools/port-scan.mjs <profileDir> [--json]'); process.exit(2); }
 
+// Only count ports a plugin actually listens on or declares as its own port config.
+// Bare localhost URLs are usually clients/probes of an external service, not claims.
 const PATTERNS = [
   /\.listen\(\s*(\d{2,5})/g,
   /\bport\s*[:=]\s*(\d{2,5})/g,
-  /['"`](?:https?:\/\/)?(?:127\.0\.0\.1|localhost):(\d{4,5})/g,
 ];
 const SKIP = new Set(['80', '443', '0', '1']);
 

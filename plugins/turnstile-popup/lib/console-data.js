@@ -86,16 +86,17 @@ export function collectConsoleData(profileDir, options = {}) {
     const inject = manifest?.dsh?.client?.inject || [];
     const ui = [...new Set(inject.filter((s) => /ui-/.test(s)).map((s) => String(s).replace('@deepseek-ai/dsh-client-', '')))];
     for (const row of pluginRows) if (/^ui-/.test(row.id) && !ui.includes(row.id)) ui.push(row.id);
+    const hostProvided = !manifest && /^@deepseek-ai\//.test(name);
     const plugin = {
-      name, version: manifest?.version || '', missing: !manifest, disabled,
+      name, version: manifest?.version || '', missing: !manifest && !hostProvided, hostProvided, disabled,
       row: ids[0] || '', rows: ids, ui, engineRange: manifest?.engines?.dsh || '',
       manifest: cleanPath(manifestPath), architectureId: pid,
     };
     plugins.push(plugin);
     addNode({
       id: pid, kind: 'plugin', label: name, parent: rootId, source: { file: cleanPath(manifestPath), line: 1 },
-      status: !manifest ? 'missing' : disabled ? 'disabled' : 'enabled',
-      properties: { 类型: '插件', 版本: plugin.version || '未安装', 状态: !manifest ? '未安装' : disabled ? '已停用' : '配置启用', 配置行: ids.length, UI面: ui.length },
+      status: (!manifest && !hostProvided) ? 'missing' : disabled ? 'disabled' : 'enabled',
+      properties: { 类型: '插件', 版本: plugin.version || (hostProvided ? '宿主内置' : '未安装'), 状态: hostProvided ? '宿主提供' : !manifest ? '未安装' : disabled ? '已停用' : '配置启用', 配置行: ids.length, UI面: ui.length },
     });
     addNode({
       id: pid + ':manifest', kind: 'source', label: 'package.json', parent: pid,

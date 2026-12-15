@@ -35,28 +35,30 @@ async function registry({ toolsRoot } = {}) {
 
 // 动态 import（live 部署时插件与 tools/ 不在同一棵树，静态 import 会 404）
 let tokenMod = null;
-async function tokens() {
+async function tokens(toolsRoot) {
   if (tokenMod) return tokenMod;
   const here = dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    toolsRoot && join(toolsRoot, 'lib', 'apply-token.mjs'),
     process.env.DSH_TURNSTILE_HOME && join(process.env.DSH_TURNSTILE_HOME, 'tools', 'lib', 'apply-token.mjs'),
     join(here, '..', '..', '..', 'tools', 'lib', 'apply-token.mjs'),
     join(here, '..', '..', 'tools', 'lib', 'apply-token.mjs'),
   ].filter(Boolean);
   const found = candidates.find((p) => existsSync(p));
+  if (!found) throw new Error('找不到 apply-token.mjs（候选：' + candidates.join(' | ') + '）');
   tokenMod = await import(pathToFileURL(found).href);
   return tokenMod;
 }
 
 export async function handleRun(body, { toolsRoot } = {}) {
-  const { COMMANDS, runCommand, argvFor } = await registry({ toolsRoot });
+  const { COMMANDS, runCommand, runCommandAsync, argvFor } = await registry({ toolsRoot });
   const command = String((body && body.command) || '').trim();
   const args = (body && body.args) || {};
   const dryRun = body && body.dryRun === true;
   const spec = COMMANDS[command];
   if (!spec) return { status: 404, body: { ok: false, verdict: 'unknown', summary: '未知命令：' + command + '（白名单里没有）' } };
 
-  const T = await tokens();
+  const T = await tokens(toolsRoot);
   const now = Date.now();
 
   // 写操作：没有 dryRun 且没有有效 token → 403
@@ -87,11 +89,12 @@ export async function handleRun(body, { toolsRoot } = {}) {
     summary: '仅生成写入计划，未修改文件',
     data: { summary: '仅生成写入计划，未修改文件', dryRun: true, plan: ['将执行：' + spec.script + ' ' + argvFor(command, args).join(' ')] },
     findings: [], evidence: ['drySafe:false：计划阶段未执行底层脚本'], next: [],
-  } : runCommand(command, args, { toolsRoot });
+  } : (typeof runCommandAsync === 'function' ? await runCommandAsync(command, args, { toolsRoot }) : runCommand(command, args, { toolsRoot }));
   // 统一契约整形（03 设计 §2）：next[] / rollback / findings 规范化都在这一个地方
   let shape = null;
   try {
-    const reportPath = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'tools', 'lib', 'report.mjs')).href);
+    const reportFile = toolsRoot && existsSync(join(toolsRoot, 'lib', 'report.mjs')) ? join(toolsRoot, 'lib', 'report.mjs') : join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'tools', 'lib', 'report.mjs');
+    const reportPath = await import(pathToFileURL(reportFile).href);
     shape = reportPath.shapeReport({
       command, exitCode: result.exitCode, parsed: result.data, stderr: (result.evidence || [])[0] || '',
       mutating: spec.mutating, dryRun, durationMs: result.durationMs,

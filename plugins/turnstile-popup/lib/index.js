@@ -10,7 +10,7 @@ import { validatePageTree } from "./page-validate.js";
 import { readPage, writePage } from "./page-store.js";
 import { readJsonBody, readJsonText, BODY_TOO_LARGE } from "./body.js";
 import { resolveAsset } from "./asset-path.js";
-import { resolveEnvironment, environmentForDir, defaultMiniHome } from "./environments.js";
+import { resolveEnvironment, environmentForDir, defaultMiniHome, environmentSnapshot } from "./environments.js";
 import { collectConsoleData } from "./console-data.js";
 import { readViewState, writeViewState } from "./view-state.js";
 import { toggleText } from "./toggle-text.js";
@@ -47,11 +47,9 @@ function requestRejection(req, res) {
     sendJson(res, 403, { error: "cross-origin" });
     return false;
   }
-  const url = String(req.url || "");
-  if (url.indexOf("token=") === -1 && !req.headers["x-dsh-token"] && !req.headers["x-turnstile-token"]) {
-    sendJson(res, 401, { error: "unauthenticated" });
-    return false;
-  }
+  // DSH 0.3 authenticates every plugin route through the session cookie before this handler runs
+  // (auth defaults to "required"), and strips ?token= from the page URL. The old self-token check
+  // therefore rejected legitimate same-origin panel requests with 401. Keep the origin fence only.
   return true;
 }
 
@@ -272,6 +270,7 @@ function toggle(text, rowId, disable) {
 
 
 export function apply(ctx, config) {
+  const cfg = config || {};
   // B4: wrap register once so no route can forget the gate.
   const rawRegister = ctx.webServer.register.bind(ctx.webServer);
   ctx.webServer.register = (options) => rawRegister({ ...options, handler: guardHandler(options.handler, options.path) });
@@ -284,6 +283,10 @@ export function apply(ctx, config) {
   const miniHome = process.env.MINI_HOME || defaultMiniHome({ homeDir: process.env.USERPROFILE || process.cwd() });
   const environmentOptions = { home, miniHome, currentDir: dir };
   const defaultEnvironment = environmentForDir(dir, environmentOptions);
+  const cfgToolsRoot = cfg && typeof cfg.toolsRoot === "string" && cfg.toolsRoot
+    ? cfg.toolsRoot
+    : (process.env.DSH_TURNSTILE_HOME ? join(process.env.DSH_TURNSTILE_HOME, "tools") : "");
+  const repoRootDir = cfgToolsRoot ? dirname(resolve(cfgToolsRoot)) : (process.env.DSH_TURNSTILE_HOME || "");
   function target(req, res) {
     const id = new URL(String(req.url || ""), "http://localhost").searchParams.get("env");
     if (!id) return defaultEnvironment;
@@ -328,7 +331,25 @@ export function apply(ctx, config) {
     },
   }), "turnstile: GET/POST /turnstile/view-state");
 
-  // ---- full-window console (from the user's build; same profile, same data) ----
+  // ---- full-window studio assets (modular ES modules + CSS) ----
+  const STUDIO_FILES = ["studio.css", "core.js", "charts.js", "views.js", "app.js"];
+  for (const file of STUDIO_FILES) {
+    ctx.effect(() => ctx.webServer.register({
+      kind: "exact",
+      path: "/turnstile/studio/" + file,
+      handler: async (req, res) => {
+        if (req.method !== "GET") return sendJson(res, 405, { error: "method" });
+        try {
+          const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "studio", file), "utf8");
+          const type = file.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8";
+          res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+          res.end(src);
+        } catch (e) { sendJson(res, 404, { error: "studio asset not found: " + file }); }
+      },
+    }), "turnstile: GET /turnstile/studio/" + file);
+  }
+
+  // ---- full-window console (Turnstile Studio shell; same profile, same data) ----
   ctx.effect(() => ctx.webServer.register({
     kind: "exact",
     path: "/turnstile/console",
@@ -422,7 +443,10 @@ export function apply(ctx, config) {
       if (req.method !== "GET") return sendJson(res, 405, { error: "method" });
       const selected = target(req, res);
       if (!selected) return;
-      try { sendJson(res, 200, collectConsoleData(selected.dir, { stateDir: targetState(selected) })); }
+      try {
+        const data = collectConsoleData(selected.dir, { stateDir: targetState(selected) });
+        sendJson(res, 200, { ...data, ...environmentSnapshot(environmentOptions, selected), state: { dir: targetState(selected), source: "host", reliable: true } });
+      }
       catch (e) { sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 160) }); }
     },
   }), "turnstile: GET /turnstile/console-data");
@@ -471,7 +495,7 @@ export function apply(ctx, config) {
     handler: async (req, res) => {
       if (req.method !== "GET") return sendJson(res, 405, { error: "method" });
       // Reuse S1/S2 from the repo instead of re-implementing them here (SDS §4/§5).
-      const root = process.env.DSH_TURNSTILE_HOME || "";
+      const root = repoRootDir;
       const home = process.env.USERPROFILE || "";
       const logsDir = join(home, ".agents-anywhere", "logs");
       const pluginLogs = join(home, ".agents-anywhere", "dsh-bridge-next", "logs");
@@ -557,7 +581,7 @@ export function apply(ctx, config) {
       const healthNotes = collected.notes;
       // 三个坑的检查（双市场 / git 依赖 / client bundle）与 diagnose 同一份实现。
       let pits = [];
-      const repoRoot = process.env.DSH_TURNSTILE_HOME || "";
+      const repoRoot = repoRootDir;
       try {
         const pitsMod = await import(pathToFileURL(join(repoRoot, "tools", "pits.mjs")).href);
         pits = pitsMod.runPitChecks(profileDir);
@@ -716,7 +740,8 @@ export function apply(ctx, config) {
         if (!rsel) return;
         if (rsel.kind === 'mini') parsed.args = Object.assign({}, parsed.args, { mini: miniHome });
         if (rsel.dir) parsed.args = Object.assign({}, parsed.args, { profile: rsel.dir });
-        const out = await mod.handleRun(parsed, { toolsRoot: process.env.DSH_TURNSTILE_HOME ? join(process.env.DSH_TURNSTILE_HOME, 'tools') : undefined });
+        const cfgTools = cfg && typeof cfg.toolsRoot === 'string' && cfg.toolsRoot ? cfg.toolsRoot : undefined;
+        const out = await mod.handleRun(parsed, { toolsRoot: cfgTools || (process.env.DSH_TURNSTILE_HOME ? join(process.env.DSH_TURNSTILE_HOME, 'tools') : undefined) });
         return sendJson(res, out.status, out.body);
       } catch (e) { return sendJson(res, 500, { ok: false, verdict: "unknown", summary: String(e.message).slice(0, 200) }); }
     },

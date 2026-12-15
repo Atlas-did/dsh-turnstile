@@ -110,6 +110,8 @@ for (const t of texts) {
       if (STALE_HINTS.has(name)) rows.push({ kind: 'ctx-assign-stale', plugin: t.plugin, detail: 'ctx.' + name + ' =', contagious: 'unknown', hint: '旧版本知识里存在此服务，请重新探测后再判断' });
       continue;
     }
+    // A plugin assigning a service it provides itself is an ownership pattern, not an overwrite.
+    if ((provided.get(name) || []).includes(t.plugin)) continue;
     const m = [null, name];
     rows.push({ kind: 'ctx-assign', plugin: t.plugin, detail: 'ctx.' + m[1] + ' =', contagious: 'yes' });
   }

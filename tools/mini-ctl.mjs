@@ -9,7 +9,7 @@
 //   node tools/mini-ctl.mjs cmd "node tools/ui-surfaces.mjs <profile>"
 //
 // 约定：mini 的根目录由 MINI_HOME 指定，默认 C:/Users/<you>/Desktop/mini-harness。
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -166,5 +166,34 @@ if (cmd === 'cmd') {
   }
 }
 
-console.error('usage: node tools/mini-ctl.mjs status|url|start|stop|cmd "<命令>"');
+if (cmd === 'scan' || cmd === 'ai-scan') {
+  const rest = argv.slice(1);
+  const target = rest.find((a) => !a.startsWith('-')) || 'mini';
+  const scanArgs = [];
+  if (target === 'big' || target === 'desktop') {
+    const h = join(process.env.USERPROFILE || homedir(), '.dsh');
+    scanArgs.push(join(h, 'profiles', 'desktop'), '--home', h);
+  } else if (target === 'mini') {
+    const h = join(MINI, 'home');
+    scanArgs.push(join(h, 'profiles', 'mini'), '--home', h);
+  } else {
+    scanArgs.push(target);
+  }
+  if (cmd === 'ai-scan' || rest.includes('--ai')) scanArgs.push('--ai');
+  if (rest.includes('--no-dump')) scanArgs.push('--no-dump');
+  if (jsonMode) scanArgs.push('--json');
+  const res = spawnSync(process.execPath, [join(REPO, 'tools', 'full-scan.mjs'), ...scanArgs], { stdio: 'inherit', env: { ...process.env, DSH_TURNSTILE_STATE: process.env.DSH_TURNSTILE_STATE || join(MINI, 'state') } });
+  process.exit(res.status == null ? 1 : res.status);
+}
+
+if (cmd === 'big') {
+  const rest = argv.slice(1);
+  if (!rest.length) { console.error('用法: node tools/mini-ctl.mjs big <turnstile 子命令> ...'); process.exit(2); }
+  const bigHome = join(process.env.USERPROFILE || homedir(), '.dsh');
+  const env = { ...process.env, DSH_HOME: bigHome, DSH_TURNSTILE_STATE: process.env.DSH_TURNSTILE_STATE || join(MINI, 'state'), DSH_TURNSTILE_HOME: REPO };
+  const res = spawnSync(process.execPath, [join(REPO, 'tools', 'turnstile.mjs'), ...rest], { stdio: 'inherit', env });
+  process.exit(res.status == null ? 1 : res.status);
+}
+
+console.error('usage: node tools/mini-ctl.mjs status|url|start|stop|cmd "<命令>"|scan [big|mini|<profile>] [--ai]|ai-scan [big|mini|<profile>]|big <turnstile 子命令> ...');
 process.exit(2);

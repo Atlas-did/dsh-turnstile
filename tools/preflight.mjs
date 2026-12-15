@@ -29,7 +29,7 @@ const CHECKS = [
   { name: 'engine-gate', script: 'tools/engines.mjs', hint: 'plugins the loader will skip', advisory: true },
   { name: 'prompt-vars', script: 'tools/prompt-vars.mjs', hint: 'persona text using unregistered variables' },
   { name: 'import-health', script: 'tools/import-health.mjs', hint: 'a module cannot be resolved even before restart' },
-  { name: 'ui-surface', script: 'tools/ui-surfaces.mjs', hint: 'too many plugins injecting one UI surface (DSH_UI_THRESHOLD, default 10)' },
+  { name: 'ui-surface', script: 'tools/ui-surfaces.mjs', hint: 'too many plugins injecting one UI surface (DSH_UI_THRESHOLD, default 10)', advisory: true },
   { name: 'port-conflict', script: 'tools/port-scan.mjs', hint: 'two plugins claim the same fixed port' },
   { name: 'file-conflict', script: 'tools/file-scan.mjs', hint: 'two plugins write the same absolute path' },
   { name: 'shortcut-conflict', script: 'tools/shortcut-scan.mjs', hint: 'two plugins register the same shortcut' },

@@ -2,7 +2,7 @@
 // 命令注册表（L2）：面板与 CLI 共用同一份声明，避免「面板能点、CLI 没有」。
 // 每个命令声明：脚本、是否写操作、参数 schema（极简）、超时。
 // handler 只做「spawn 既有 CLI + 解析 JSON」，不在这里重写业务逻辑。
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,9 @@ export const COMMANDS = {
   // 创作闭环第 1 步：生成一个「能被宿主真的加载」的最小插件
   'new-plugin': { script: 'new-plugin.mjs', mutating: true, drySafe: true, json: true, timeout: 60000, positional: ['name'], flagMap: { dir: '--dir', template: '--template' } },
   'preinstall': { script: 'preinstall.mjs', mutating: false, json: true, timeout: 90000, positional: ['profile', 'pkg'] },
+  // 全面扫描：聚合 doctor / 引擎跳过 / API 破坏面 / 崩溃日志 / 服务健康；ai-scan 额外生成 AI 交接包
+  'full-scan': { script: 'full-scan.mjs', mutating: false, json: true, timeout: 120000, positional: ['profile'], booleanFlags: ['--no-dump'] },
+  'ai-scan': { script: 'full-scan.mjs', mutating: false, json: true, timeout: 120000, positional: ['profile'], fixed: ['--ai'], booleanFlags: ['--no-dump'] },
   'trial-status': { script: 'trial-status.mjs', mutating: false, json: true, timeout: 60000, positional: ['profile'] },
   'host-evidence': { script: 'host-evidence.mjs', mutating: false, json: true, timeout: 60000, positional: ['input'] },
   // mini 实验场：status/url 只读；start/stop 是没有 dry-run 的写操作，stop 还要求逐字确认 target
@@ -151,4 +154,46 @@ export function runCommand(command, args, { toolsRoot, extraFlags } = {}) {
     evidence: stderr ? [stderr.trim().split('\n')[0].slice(0, 200)] : [],
     next: [],
   };
+}
+
+/** 异步执行一个命令（不阻塞宿主事件循环）；返回契约与 runCommand 相同。 */
+export function runCommandAsync(command, args, { toolsRoot, extraFlags } = {}) {
+  const v = validate(command, args);
+  if (!v.ok) return Promise.resolve({ ok: false, verdict: 'unknown', exitCode: v.code, summary: v.error, findings: [], evidence: [], next: [] });
+  const spec = v.spec;
+  let base = toolsDir;
+  if (toolsRoot) {
+    base = existsSync(join(toolsRoot, spec.script)) ? toolsRoot : join(toolsRoot, 'tools');
+  }
+  const started = Date.now();
+  const extra = Array.isArray(extraFlags) ? extraFlags : [];
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const child = spawn(process.execPath, [join(base, spec.script), ...argvFor(command, args), ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch (e) {} }, spec.timeout);
+    child.stdout.on('data', (d) => { stdout += String(d); });
+    child.stderr.on('data', (d) => { stderr += String(d); });
+    const finish = (exitCode) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const durationMs = Date.now() - started;
+      let parsed = null;
+      if (spec.json) { try { parsed = JSON.parse(stdout); } catch (e) { parsed = null; } }
+      const code = exitCode == null ? 1 : exitCode;
+      const verdict = code === 0 ? 'ok' : code === 3 ? 'unknown' : 'fail';
+      resolve({
+        ok: code === 0, verdict, command, exitCode: code, durationMs,
+        summary: parsed ? (parsed.result || parsed.summary || parsed.verdict || '') : (stdout.trim().split('\n').slice(0, 3).join(' / ') || stderr.trim().slice(0, 160)),
+        data: parsed,
+        findings: parsed && Array.isArray(parsed.findings) ? parsed.findings : [],
+        evidence: stderr ? [stderr.trim().split('\n')[0].slice(0, 200)] : [],
+        next: [],
+      });
+    };
+    child.on('error', () => finish(1));
+    child.on('close', (code) => finish(code));
+  });
 }

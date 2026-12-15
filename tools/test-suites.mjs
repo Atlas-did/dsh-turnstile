@@ -98,4 +98,6 @@ export const SUITES = [
   "node tools/test-degraded-plan.mjs",
   "node tools/test-toggle-nested.mjs",
   "node tools/test-usage-verdict.mjs",
+  "node tools/test-api-rules.mjs",
+  "node tools/test-compat-api.mjs",
 ];

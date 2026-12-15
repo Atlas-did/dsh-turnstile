@@ -1,6 +1,6 @@
 // Discover only real DSH profiles. The browser selects an environment id; it never supplies a path.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 const VALID_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
 
@@ -11,14 +11,17 @@ export function validProfileName(name) {
 export function detectProfileName({ configured, env = process.env, argv = process.argv, home, exists = existsSync } = {}) {
   const explicit = String(configured || '');
   if (explicit && explicit !== 'auto' && validProfileName(explicit)) return explicit;
-  for (const key of ['DSH_PROFILE', 'DSH_PROFILE_NAME']) {
-    if (validProfileName(env[key])) return env[key];
-  }
+  // The launch argument beats an inherited DSH_PROFILE: a parent shell can leak it.
   if (home) {
     for (const arg of (argv || []).slice(2)) {
       const name = String(arg || '');
       if (validProfileName(name) && exists(join(home, 'profiles', name, 'package.json'))) return name;
     }
+  }
+  for (const key of ['DSH_PROFILE', 'DSH_PROFILE_NAME']) {
+    if (validProfileName(env[key])) return env[key];
+  }
+  if (home) {
     for (const name of ['desktop', 'mini']) {
       if (exists(join(home, 'profiles', name, 'package.json'))) return name;
     }
@@ -62,10 +65,26 @@ function profileRow(root, kind, name, currentDir) {
   };
 }
 
+function miniProfileHome(miniHome) {
+  if (!miniHome) return null;
+  const direct = resolve(miniHome);
+  if (existsSync(join(direct, 'profiles'))) return direct;
+  const nested = join(direct, 'home');
+  return existsSync(join(nested, 'profiles')) ? nested : null;
+}
+
+export function miniRuntimeRoot(miniHome, exists = existsSync) {
+  if (!miniHome) return '';
+  const direct = resolve(miniHome);
+  if (exists(join(direct, 'runtime'))) return direct;
+  const parent = dirname(direct);
+  return exists(join(parent, 'runtime')) ? parent : direct;
+}
+
 export function listEnvironments({ home, miniHome, currentDir } = {}) {
   const out = [];
   const seen = new Set();
-  for (const [kind, root] of [['main', home], ['mini', miniHome && join(miniHome, 'home')]]) {
+  for (const [kind, root] of [['main', home], ['mini', miniProfileHome(miniHome)]]) {
     if (!root || !existsSync(join(root, 'profiles'))) continue;
     let names = [];
     try { names = readdirSync(join(root, 'profiles')).sort(); } catch { continue; }
@@ -75,6 +94,14 @@ export function listEnvironments({ home, miniHome, currentDir } = {}) {
     }
   }
   return out;
+}
+
+export function environmentSnapshot(options = {}, selected = null) {
+  const environments = listEnvironments(options);
+  const currentEnvironment = (selected && environments.find((row) => row.id === selected.id))
+    || environments.find((row) => row.current)
+    || null;
+  return { environments, currentEnvironment };
 }
 
 export function resolveEnvironment(id, options = {}) {

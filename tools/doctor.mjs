@@ -10,7 +10,8 @@ import { join, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 import { ROOT as root, DSH_BIN, DSH_HOME, loadYaml } from './config.mjs';
 import { scanUi } from './lib/ui-scan.mjs';
-import { checkCompatibility, runtimeVersion } from './version.mjs';
+import { runtimeVersion, runtimeInfo, scanBundles, describeSkip } from './version.mjs';
+import { scanApiSurface, formatHit } from '../plugins/turnstile-popup/lib/api-scan.js';
 import { patchFiles } from './lib/patch-files.mjs';
 import { collectHealth } from '../plugins/turnstile-popup/lib/health-collect.js';
 import { issuesFromHealth, issuesFromFindings, groupIssues, issueDetail } from '../plugins/turnstile-popup/lib/health-issues.js';
@@ -41,10 +42,12 @@ const jsonMode = process.argv.includes('--json');
 const realLog = console.log.bind(console);
 if (jsonMode) console.log = function () {};
 let profileName = null, home = process.env.DSH_HOME || null, dir = null, budget = Number(process.env.DSH_BUDGET_LIMIT || 4194304);
+let noDump = process.env.TS_NO_DUMP === '1';
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--home') home = argv[++i];
   else if (argv[i] === '--dir') dir = argv[++i];
   else if (argv[i] === '--budget') budget = Number(argv[++i]);
+  else if (argv[i] === '--no-dump') noDump = true;
   else if (!profileName) profileName = argv[i];
 }
 // B9: a path given positionally means the same thing as --dir (preflight/manage accept paths,
@@ -62,10 +65,12 @@ const pj = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8'));
 const deps = Object.keys(pj.dependencies || {});
 const bundles = pj.dsh?.profile?.bundles || [];
 let dumpText = '';
-try {
-  dumpText = execFileSync(process.execPath, [DSH_BIN, profileName, '--dump-config'],
-    { env: { ...process.env, DSH_HOME: home }, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
-} catch (e) { dumpText = ''; }
+if (!noDump && DSH_BIN) {
+  try {
+    dumpText = execFileSync(process.execPath, [DSH_BIN, profileName, '--dump-config'],
+      { env: { ...process.env, DSH_HOME: home }, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+  } catch (e) { dumpText = ''; }
+}
 let rows = [];
 try { rows = yaml.load(dumpText, { schema }) || []; } catch (e) { rows = []; }
 const dumpBytes = Buffer.byteLength(dumpText);
@@ -126,27 +131,35 @@ const hot = srows.filter(([, w]) => w.length >= 3);
 for (const [ui, who] of srows.slice(0, 6)) console.log('   ' + ui.padEnd(22) + String(who.length).padStart(2) + '  ' + who.slice(0, 4).join(', ') + (who.length > 4 ? ' +' + (who.length - 4) : ''));
 console.log('   >=3 个插件抢占的界面: ' + hot.length + (hot.length ? '  ← 建议收进母按钮' : ''));
 console.log(bar('引擎闸门'));
-const skipped = [];
-const hostVer = runtimeVersion;
-for (const name of bundles) {
-  const d = join(profileDir, 'node_modules', name);
-  if (!existsSync(join(d, 'package.json'))) continue;
-  const j = JSON.parse(readFileSync(join(d, 'package.json'), 'utf8'));
-  const range = j.engines?.dsh;
-  const issue = range ? checkCompatibility({ name, version: j.version, engines: { dsh: range } }) : null;
-  if (issue) skipped.push(name + ' (' + range + ')');
+// 0.3 宿主按 engines.dsh（优先）或 @deepseek-ai/dsh* peers 判定，且会跳过无法解析的 bundle；
+// 这里直接复用共享的 bundle 扫描（含 runtime 安装锚点与 compatibility.json 豁免），不再只看 profile/node_modules。
+const engine = scanBundles(profileDir, { root, runtime: runtimeInfo, dshBin: DSH_BIN });
+const skipped = engine.engineSkipped.map(describeSkip);
+const hostVer = engine.runtime || runtimeVersion;
+console.log('   host ' + (hostVer || 'unknown') + ' (' + (engine.runtimeSource || runtimeInfo.source || 'unresolved') + ')；会被跳过的: ' + (skipped.length ? skipped.join(', ') : '无'));
+if (engine.missing.length) console.log('   未安装/无法解析的 bundle: ' + engine.missing.map((r) => r.name).join(', '));
+const otherSkipped = engine.skippedBundles.filter((r) => !r.engineSkipped && !r.missing);
+if (otherSkipped.length) console.log('   因其他原因被宿主跳过: ' + otherSkipped.map((r) => r.name + ' (' + r.basis + ')').join(', '));
+console.log(bar('API 破坏面'));
+const api = scanApiSurface(profileDir, { root, runtime: runtimeInfo, dshBin: DSH_BIN, engine });
+const apiActionable = api.actionableHits || api.hits.filter((h) => !(h && (h.guarded || h.severity === 'info')));
+const apiGuarded = api.guardedHits || api.hits.filter((h) => h && (h.guarded || h.severity === 'info'));
+if (!api.hits.length) {
+  console.log('   已扫描 ' + api.scannedPackages.length + ' 个启用插件 / ' + api.files + ' 个 JS 文件；未命中 DSH 0.3 移除/变更 API');
+} else {
+  console.log('   命中 ' + api.hits.length + ' 处：需处理 ' + apiActionable.length + ' · guarded 兼容回退 ' + apiGuarded.length + '（' + JSON.stringify(api.byRule) + '）：');
+  for (const h of api.hits) console.log('   ' + formatHit(h));
 }
-console.log('   host ' + hostVer + '；会被跳过的: ' + (skipped.length ? skipped.join(', ') : '无'));
-const warn = userOff.length + dups.length + hot.length + skipped.length;
+const warn = userOff.length + dups.length + hot.length + skipped.length + apiActionable.length;
 
 // --json：给 agent 读的统一形状（doctor 的发现就是「停用 / 路由重名 / UI 抢占 / 引擎跳过」四类）
 if (process.argv.includes('--json')) {
   // 四类发现由纯函数组装（可离线断言 id/severity），这里只负责把结果接进 issue 流水线
-  const findings = doctorFindings({ skipped, dups, hot, userOff });
+  const findings = doctorFindings({ skipped, dups, hot, userOff, apiHits: api.hits });
   const findingIssues = issuesFromFindings(findings);
   let healthIssues = [];
   try {
-    const items = collectHealth({ profileDir, hostBases: [DSH_BIN].filter(Boolean) }).items;
+    const items = collectHealth({ profileDir, hostBases: [DSH_BIN].filter(Boolean), root, runtime: runtimeInfo, dshBin: DSH_BIN, apiResult: api }).items;
     healthIssues = issuesFromHealth(items, { source: 'health' });
   } catch (e) { healthIssues = []; if (process.env.TS_DEBUG) console.error('health issues failed: ' + (e && e.message)); }
   const allIssues = healthIssues.concat(findingIssues).map((x) => Object.assign({}, x, { detail: issueDetail(x) }));
@@ -154,17 +167,20 @@ if (process.argv.includes('--json')) {
   const stateInfo = describeStateDir(resolveStateDir({ profileDir: dir }), { profileDir: dir });
   realLog(JSON.stringify({
     profile: profileName, runtime: hostVer,
+    runtimeSource: engine.runtimeSource || runtimeInfo.source || '',
+    engine: { skipped: engine.engineSkipped.map((r) => ({ name: r.name, version: r.version, requirements: r.requirements, reason: r.skipReason })), missing: engine.missing.map((r) => r.name), skippedBundles: engine.skippedBundles.map((r) => ({ name: r.name, basis: r.basis, reason: r.skipReason })), declared: engine.declared },
+    apiSurface: { scannedPackages: api.scannedPackages, files: api.files, hits: api.hits, actionableHits: apiActionable, guardedHits: apiGuarded, byRule: api.byRule, bySeverity: api.bySeverity, counts: api.counts },
     state: stateInfo,
     issues: allIssues, issueGroups: groupIssues(allIssues),
     healthIssueIds: healthIssues.map((x) => x.id),
     findingIssueIds: findingIssues.map((x) => x.id),
-    verdict: warn === 0 ? 'ok' : (skipped.length ? 'fail' : 'warn'),
-    summary: warn === 0 ? '干净' : warn + ' 处需要看一眼（停用 ' + userOff.length + ' / 路由重名 ' + dups.length + ' / UI 抢占 ' + hot.length + ' / 引擎跳过 ' + skipped.length + '）',
+    verdict: warn === 0 ? 'ok' : ((skipped.length || apiActionable.length) ? 'fail' : 'warn'),
+    summary: warn === 0 ? '干净' : warn + ' 处需要看一眼（停用 ' + userOff.length + ' / 路由重名 ' + dups.length + ' / UI 抢占 ' + hot.length + ' / 引擎跳过 ' + skipped.length + ' / API 破坏面 ' + apiActionable.length + (apiGuarded.length ? '（另 ' + apiGuarded.length + ' 处 guarded）' : '') + '）',
     findings, next: warn === 0 ? [] : [{ label: '看完整闸门', command: 'node tools/turnstile.mjs gate <profile> --json', mutating: false, reason: 'doctor 是概览，gate 有逐项检查' }],
   }, null, 2));
-  process.exit(skipped.length ? 1 : 0);
+  process.exit((skipped.length || apiActionable.length) ? 1 : 0);
 }
 const mapPath = join(root, 'state', 'gate-map-' + profileName + '.html');
 if (existsSync(mapPath)) console.log('\n详细视图: ' + mapPath + '   (node tools/gate-map.mjs ' + profileName + ' 可刷新)');
 else console.log('\n详细视图: 还没生成 —— 跑 node tools/gate-map.mjs ' + profileName + ' 会产出一张可点的拓扑图');
-console.log('\n结论: ' + (warn === 0 ? '干净' : warn + ' 处需要看一眼') + '  (停用 ' + userOff.length + ' / 路由重名 ' + dups.length + ' / UI 抢占 ' + hot.length + ' / 引擎跳过 ' + skipped.length + ')');
+console.log('\n结论: ' + (warn === 0 ? '干净' : warn + ' 处需要看一眼') + '  (停用 ' + userOff.length + ' / 路由重名 ' + dups.length + ' / UI 抢占 ' + hot.length + ' / 引擎跳过 ' + skipped.length + ' / API 破坏面 ' + apiActionable.length + (apiGuarded.length ? '（另 ' + apiGuarded.length + ' 处 guarded）' : '') + ')');

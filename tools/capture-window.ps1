@@ -7,9 +7,12 @@ using System; using System.Runtime.InteropServices;
 public class Cap {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr value);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 }
 '@
+if ([Cap]::SetProcessDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) { [void][Cap]::SetProcessDPIAware() }
 $p = Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $p) { Write-Error ('no window for ' + $Name); exit 3 }
 $h = [IntPtr]$p.MainWindowHandle

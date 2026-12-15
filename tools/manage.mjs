@@ -96,7 +96,7 @@ const managed = bundles.filter((b) => !b.startsWith('@deepseek-ai/'));
 const rows = managed.map((name) => {
   const r = rowIdsOf(name);
   const disabledIds = r.ids.filter(isDisabled);
-  const issue = r.missing ? null : checkCompatibility(r.manifest);
+  const issue = r.missing ? null : checkCompatibility(r.manifest, { profileDir: profile });
   return {
     name, version: r.version, ids: r.ids, missing: r.missing,
     disabled: disabledIds.length > 0, disabledIds,

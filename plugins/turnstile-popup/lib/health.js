@@ -2,8 +2,8 @@
 // Every refused or doubtful item carries `next` (a command or a click), because a red dot without a fix
 // is just anxiety.
 
-export function item(id, level, message, next) {
-  return { id, level, message, next: next || '' };
+export function item(id, level, message, next, extra) {
+  return Object.assign({ id, level, message, next: next || '' }, extra || {});
 }
 
 /** credentials: only key names are ever inspected, never values. */
@@ -46,10 +46,32 @@ export function pluginItem({ name, installed, disabled }) {
   return item('plugin:' + name, 'pass', name + ' 已安装并启用');
 }
 
-export function engineItem({ skipped, runtime }) {
+export function engineItem({ skipped, runtime, missing, skippedBundles } = {}) {
   const list = Array.isArray(skipped) ? skipped : [];
-  if (!list.length) return item('engines', 'pass', '没有插件被引擎闸门拦下' + (runtime ? '（' + runtime + '）' : ''));
-  return item('engines', 'warn', '被引擎闸门拦下：' + list.join(', '), '装作者支持当前版本的新版本，或换 harness 版本');
+  const extra = { skipped: list, runtime: runtime || '', missing: Array.isArray(missing) ? missing : [], skippedBundles: Array.isArray(skippedBundles) ? skippedBundles : [] };
+  if (runtime === '') return item('engines', 'skip', '运行时版本未知，未评估 engines.dsh / dsh peers（不能当作 0 跳过）', '设置 DSH_VERSION 或提供 runtime-dsh03 / dsh-bundle 后重跑', extra);
+  if (!list.length) {
+    const miss = extra.missing.length ? '；另有 ' + extra.missing.length + ' 个 bundle 未安装/无法解析' : '';
+    return item('engines', 'pass', '引擎跳过 0' + (runtime ? '（' + runtime + '）' : '') + miss, '', extra);
+  }
+  return item('engines', 'warn', '被引擎闸门拦下（' + list.length + '）：' + list.join(', '), '升级到支持当前版本的新版本、申请精确版本豁免，或换 harness 版本', extra);
+}
+
+export function apiItem({ hits, scannedPackages, runtime } = {}) {
+  const list = Array.isArray(hits) ? hits : [];
+  const pkgs = Array.isArray(scannedPackages) ? scannedPackages : [];
+  const actionable = list.filter((h) => !(h && (h.guarded || h.severity === 'info')));
+  const guarded = list.filter((h) => h && (h.guarded || h.severity === 'info'));
+  const gNote = guarded.length ? '（' + guarded.length + ' 处 guarded 兼容回退已标注，不计入失败）' : '';
+  if (!actionable.length) {
+    return item('api-surface', 'pass', '静态 API 扫描：' + pkgs.length + ' 个启用插件未命中需处理的 0.3 移除/变更 API' + gNote + (runtime ? '（' + runtime + '）' : ''), '', { hits: list, scannedPackages: pkgs, actionable: 0, guarded: guarded.length });
+  }
+  const first = actionable.slice(0, 3).map((h) => (h.file || '?') + ':' + h.line + ' ' + h.api).join('；');
+  const more = actionable.length > 3 ? ' 等 ' + actionable.length + ' 处' : '';
+  const gExtra = guarded.length ? '；另有 ' + guarded.length + ' 处 guarded 兼容回退' : '';
+  return item('api-surface', 'fail', '命中 DSH 0.3 移除/变更 API ' + actionable.length + ' 处：' + first + more + gExtra,
+    (actionable[0] && actionable[0].fix) || '按各命中项给出的修复建议迁移到 0.3 API',
+    { hits: list, scannedPackages: pkgs, actionable: actionable.length, guarded: guarded.length });
 }
 
 export function authItem({ total, limit }) {
@@ -65,4 +87,4 @@ export function summarize(items) {
   return { pass: count('pass'), warn: count('warn'), fail: count('fail'), skip: count('skip'), total: list.length };
 }
 
-if (typeof window !== 'undefined') window.TurnstileHealth = { item, credentialsItem, bridgeItem, bundlesItem, pluginItem, engineItem, authItem, summarize };
+if (typeof window !== 'undefined') window.TurnstileHealth = { item, credentialsItem, bridgeItem, bundlesItem, pluginItem, engineItem, apiItem, authItem, summarize };
